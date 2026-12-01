@@ -964,6 +964,35 @@ function prevMo(){
   return {year:py,month:pm};
 }
 
+// === MASQUAGE TELETRAVAIL PERES Sebastien : vu comme CP sauf par le service RH et par lui-meme ===
+function _normTxt(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim(); }
+var _sebRef=null, _sebLen=-1, _sebPid=null;
+function sebPid(){
+  if(_sebRef===ST.personnels && _sebLen===ST.personnels.length) return _sebPid;
+  _sebRef=ST.personnels; _sebLen=ST.personnels.length; _sebPid=null;
+  for(var i=0;i<ST.personnels.length;i++){ var n=_normTxt(ST.personnels[i].nom); if(n.indexOf('PERES')>-1 && n.indexOf('SEBASTIEN')>-1){ _sebPid=ST.personnels[i].id; break; } }
+  return _sebPid;
+}
+function ttCauseId(){ for(var i=0;i<ST.causes.length;i++){ if(_normTxt(ST.causes[i].label).indexOf('TELETRAVAIL')>-1) return ST.causes[i].id; } return 8; }
+function cpCauseId(){ for(var i=0;i<ST.causes.length;i++){ var l=_normTxt(ST.causes[i].label); if(l==='CP'||l.indexOf('CONGE PAYE')>-1) return ST.causes[i].id; } return 2; }
+function canSeeTT(){
+  var cu=ST.currentUser; if(!cu || cu==='admin') return false;
+  var u=ST.personnels.find(function(x){ return String(x.id)===String(cu); });
+  return !!u && (u.service==='RH' || String(u.id)===String(sebPid()));
+}
+function isMaskedFor(pid){ var sp=sebPid(); return sp!==null && String(pid)===String(sp) && !canSeeTT(); }
+function dispEv(pid, ev){
+  if(!ev || !isMaskedFor(pid)) return ev;
+  var tt=ttCauseId(), cp=cpCauseId();
+  var fix=function(o){ return (o && o.causeId===tt) ? {causeId:cp, comment:''} : o; };
+  var c=Object.assign({}, ev);
+  if(c.type==='full' && c.causeId===tt){ c.causeId=cp; c.comment=''; }
+  if(c.am) c.am=fix(c.am);
+  if(c.pm) c.pm=fix(c.pm);
+  if(c.astreinte) c.astreinte=fix(c.astreinte);
+  return c;
+}
+
 function evRange(y1,m1,d1,y2,m2,d2,fs,fg){
   var res=[],end=new Date(y2,m2,d2);
   for(var dt=new Date(y1,m1,d1);dt<=end;dt.setDate(dt.getDate()+1)){
@@ -972,7 +1001,7 @@ function evRange(y1,m1,d1,y2,m2,d2,fs,fg){
       var p=ST.personnels[i];
       if(fs&&p.service!==fs)continue;
       if(fg&&p.groupe!==fg)continue;
-      var k=eKey(p.id,y,m,d),ev=ST.events[k];
+      var k=eKey(p.id,y,m,d),ev=dispEv(p.id,ST.events[k]);
       if(ev){
           if (ev.astreinte) {
               res.push({person:p,date:new Date(dt),day:d,month:m,year:y,causeId:ev.astreinte.causeId,comment:ev.astreinte.comment||"", period:'full'});
@@ -1112,7 +1141,7 @@ function updateCellVisual(ec, baseKey, y, mo, d) {
     ec.title = '';
     
     if(ev){
-        applyCellVisuals(ec, ev);
+        applyCellVisuals(ec, dispEv(baseKey.split('-')[0], ev));
     }else{
       if(fe)ec.title="Jour férié";else if(va)ec.title="Vacances (Zone C)"; else ec.title="";
     }
@@ -1588,7 +1617,7 @@ function buildGrid() {
                 var cls2 = "ec" + (td?" td":fe?" fe":va?" va":we?" we":"") + (mon||d===1?" ms":"");
                 var ec = document.createElement("div");
                 ec.className = cls2;
-                if(ev) applyCellVisuals(ec, ev);
+                if(ev) applyCellVisuals(ec, dispEv(p.id, ev));
                 else if(fe) ec.title = "Jour férié";
                 else if(va) ec.title = "Vacances (Zone C)";
                 
@@ -1622,7 +1651,7 @@ function rCalendrier() {
                var we=isWe(ST.year,mo,d),fe=isFe(ST.year,mo,d),va=isVa(ST.year,mo,d),td=isTd(ST.year,mo,d),dw=dow(ST.year,mo,d),row=document.createElement("div"); row.className = "cal-row";
                row.innerHTML = `<div class="cal-lbl${(dw===0||dw===6)?" we":""}${fe?" fe":""}${td?" td":""}"><span>${d}</span><span>${DS[dw]}</span></div>`;
                var k = eKey(p.id, ST.year, mo, d), ev = ST.events[k], ec = document.createElement("div"); ec.className = "ec cal-ec" + (td?" td":fe?" fe":va?" va":we?" we":"");
-               if(ev) applyCellVisuals(ec, ev); else if(fe) ec.title="Jour férié"; else if(va) ec.title="Vacances (Zone C)";
+               if(ev) applyCellVisuals(ec, dispEv(p.id, ev)); else if(fe) ec.title="Jour férié"; else if(va) ec.title="Vacances (Zone C)";
                ec.setAttribute("data-pid", p.id); ec.setAttribute("data-day", d); ec.setAttribute("data-month", mo); ec.setAttribute("data-key", k); row.appendChild(ec); col.appendChild(row);
            } else { col.innerHTML += '<div class="cal-row empty"></div>'; }
         }
@@ -1641,7 +1670,7 @@ function rTutoModal() {
 
 function rModal(){
   var m2=ST.modal, ov=document.createElement('div'); ov.className='ov'; ov.id='mOv';
-  var p=ST.personnels.find(x=>String(x.id)===String(m2.pid)), ev=ST.events[m2.key], dw=dow(ST.year,m2.month,m2.day), wk=isoWk(ST.year,m2.month,m2.day);
+  var p=ST.personnels.find(x=>String(x.id)===String(m2.pid)), ev=dispEv(m2.pid, ST.events[m2.key]), dw=dow(ST.year,m2.month,m2.day), wk=isoWk(ST.year,m2.month,m2.day);
   var fe=isFe(ST.year,m2.month,m2.day), va=isVa(ST.year,m2.month,m2.day), we=isWe(ST.year,m2.month,m2.day);
   var amC='', amCm='', pmC='', pmCm='', astC='', astCm='';
   
@@ -1934,7 +1963,7 @@ function bindAppEvents(){
       var data = [["Date", "Employé", "Service", "Groupe", "Cause", "Période", "Commentaire"]];
       var keys = Object.keys(ST.events).filter(k=>k!=="__personnels__"&&k.split('-').length>=4).sort((a,b)=>new Date(a.split('-')[1],a.split('-')[2],a.split('-')[3]).getTime()-new Date(b.split('-')[1],b.split('-')[2],b.split('-')[3]).getTime());
       keys.forEach(k => {
-          var ev=ST.events[k], pts=k.split('-'), p=ST.personnels.find(x=>String(x.id)===String(pts[0])), dtStr=p2(pts[3])+"/"+p2(parseInt(pts[2])+1)+"/"+pts[1]; if(!p)return;
+          var pts=k.split('-'), ev=dispEv(pts[0], ST.events[k]), p=ST.personnels.find(x=>String(x.id)===String(pts[0])), dtStr=p2(pts[3])+"/"+p2(parseInt(pts[2])+1)+"/"+pts[1]; if(!p)return;
           if(ev.astreinte) data.push([dtStr,p.nom,p.service,p.groupe,cLabel(ev.astreinte.causeId),'Jour entier',ev.astreinte.comment==="Import Excel"?"":ev.astreinte.comment||""]);
           if(ev.type==='full') data.push([dtStr,p.nom,p.service,p.groupe,cLabel(ev.causeId),'Jour entier',ev.comment==="Import Excel"?"":ev.comment||""]);
           else if(ev.type==='half'){ if(ev.am)data.push([dtStr,p.nom,p.service,p.groupe,cLabel(ev.am.causeId),'Matin',ev.am.comment==="Import Excel"?"":ev.am.comment||""]); if(ev.pm)data.push([dtStr,p.nom,p.service,p.groupe,cLabel(ev.pm.causeId),'Après-midi',ev.pm.comment==="Import Excel"?"":ev.pm.comment||""]); }
@@ -1957,6 +1986,14 @@ function bindModalEvents() {
     var cid_pm=parseInt(document.getElementById("mC_pm").value)||null, cm_pm=document.getElementById("mCm_pm").value.trim();
     var cid_ast=parseInt(document.getElementById("mC_ast").value)||null, cm_ast=document.getElementById("mCm_ast").value.trim();
     var k=ST.modal.key;
+    var orig=ST.events[k];
+    if(orig && isMaskedFor(ST.modal.pid)){
+      var tt0=ttCauseId(), cp0=cpCauseId();
+      var oAm=orig.type==='full'?{causeId:orig.causeId,comment:orig.comment}:(orig.type==='half'?orig.am:null);
+      var oPm=orig.type==='full'?{causeId:orig.causeId,comment:orig.comment}:(orig.type==='half'?orig.pm:null);
+      if(oAm && oAm.causeId===tt0 && cid_am===cp0){ cid_am=tt0; if(!cm_am) cm_am=oAm.comment||''; }
+      if(oPm && oPm.causeId===tt0 && cid_pm===cp0){ cid_pm=tt0; if(!cm_pm) cm_pm=oPm.comment||''; }
+    }
     var up=[], del=[];
     
     if (!ST.events[k]) ST.events[k] = {type: 'empty'};
