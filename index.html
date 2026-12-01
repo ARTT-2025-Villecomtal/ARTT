@@ -975,10 +975,18 @@ function sebPid(){
 }
 function ttCauseId(){ for(var i=0;i<ST.causes.length;i++){ if(_normTxt(ST.causes[i].label).indexOf('TELETRAVAIL')>-1) return ST.causes[i].id; } return 8; }
 function cpCauseId(){ for(var i=0;i<ST.causes.length;i++){ var l=_normTxt(ST.causes[i].label); if(l==='CP'||l.indexOf('CONGE PAYE')>-1) return ST.causes[i].id; } return 2; }
+function isRhService(svc){
+  var n=_normTxt(svc).replace(/[^A-Z ]/g,' ').replace(/\s+/g,' ').trim();
+  return n==='RH' || /(^| )RH( |$)/.test(n) || n.indexOf('RESSOURCES HUMAINES')>-1;
+}
+var _ttLogKey='';
 function canSeeTT(){
   var cu=ST.currentUser; if(!cu || cu==='admin') return false;
-  var u=ST.personnels.find(function(x){ return String(x.id)===String(cu); });
-  return !!u && (u.service==='RH' || String(u.id)===String(sebPid()));
+  var u=ST.personnels.find(function(x){ return String(x.id).trim()===String(cu).trim(); });
+  var ok=!!u && (isRhService(u.service) || String(u.id)===String(sebPid()));
+  var lk=cu+'|'+(u?u.service:'?')+'|'+ok;
+  if(lk!==_ttLogKey){ _ttLogKey=lk; console.info('[Teletravail] utilisateur='+(u?u.nom:cu)+' | service="'+(u?u.service:'introuvable')+'" | voit teletravail='+ok); }
+  return ok;
 }
 function isMaskedFor(pid){ var sp=sebPid(); return sp!==null && String(pid)===String(sp) && !canSeeTT(); }
 function dispEv(pid, ev){
